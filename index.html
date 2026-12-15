@@ -243,6 +243,20 @@ ul.clean li:last-child{border-bottom:none}
 ol.tl{list-style:none;padding:0;margin:0 0 4px}
 ol.tl li{display:flex;gap:12px;padding:2px 0}
 ol.tl b{min-width:3em;color:var(--teal-d)}
+.season{border:2px solid var(--gold);background:#fff8e6;border-radius:16px;padding:14px 16px;margin:0 0 14px}
+.season h3{margin:0 0 8px;color:var(--night)}
+.season ol{list-style:none;padding:0;margin:0}
+.season li{display:grid;grid-template-columns:7.5em 1fr;gap:4px 10px;padding:7px 0;border-top:1px dashed #e2d3ae}
+.season li:first-child{border-top:none}
+.season li b{color:var(--teal-d)}
+.season li .d{font-weight:700;color:var(--ink)}
+.season li small{grid-column:2;color:var(--ink2);font-size:.86rem}
+.season li.past{opacity:.55}
+.season li.past .d:after{content:"　已結束";font-weight:400;font-size:.82rem;color:var(--ink2)}
+.season li.now{background:#fdeecb;border-radius:10px;padding:7px 8px;margin:0 -8px}
+.season li.now .d:after{content:"　進行中";font-weight:700;font-size:.82rem;color:var(--warn)}
+.season .notice{margin:10px 0 0;font-weight:700;color:var(--night)}
+@media (max-width:380px){ .season li{grid-template-columns:1fr} .season li small{grid-column:1} }
 .feats{display:grid;gap:10px}
 @media (min-width:600px){.feats{grid-template-columns:1fr 1fr}}
 .feat{background:#fff;border:2px solid var(--line);border-radius:12px;padding:10px 14px}
@@ -498,13 +512,26 @@ button,a,[data-act]{touch-action:manipulation;-webkit-tap-highlight-color:transp
    工具箱：CONFIG ── 年度更新只改這一區，不必動遊戲程式
    ========================================================= */
 const CONFIG = {
-  version: 'v18',
+  version: 'v19',
   preview: false,          // true＝開發預覽：顯示待填標記
   school: {
     name: '高雄市莒光國小',
     eligibility: '設籍本市之國小二、四年級學生',
     timeline: [ ['1月','報名'], ['3月','初選'], ['4月','複選'] ],
     timelineNote: '實際日期仍須視每年簡章而定',
+    /* 今年的鑑定日程：每年只改這一段（日期用西元 年-月-日）。
+       網站會依今天日期自動處理：最後一天過了以後整段自動隱藏，改回顯示上面的基本時程；
+       已經過去的項目會標「已結束」。不想顯示就把 items 清成 []。 */
+    season: {
+      title: '今年的鑑定日程',
+      notice: '請詳閱簡章資訊，填妥報名表件後送至本校輔導室。',
+      items: [
+        { label:'報名',           from:'2027-01-18', to:'2027-01-19', note:'報名表件送至本校輔導室' },
+        { label:'初選',           from:'2027-03-06' },
+        { label:'複選（四年級）', from:'2027-03-27' },
+        { label:'複選（二年級）', from:'2027-04-17', to:'2027-04-18' }
+      ]
+    },
     // 資優鑑定雲端資料夾（簡章、初選與複選報名表）；每年把新檔案放進同一個資料夾即可，網址不用改
     brochureUrl: 'https://drive.google.com/drive/folders/1EFABZMYyhNOflZ0-bRK4EMqalnC1sAYk',
     brochureLabel: '開啟鑑定簡章與報名表',
@@ -1570,6 +1597,28 @@ function classSiteBtn(kind){
 }
 
 /* ---------- 鑑定與報名 ---------- */
+/* ---------- 今年鑑定日程（資料在 CONFIG.school.season） ---------- */
+function twToday(now){ const t = new Date((now==null?Date.now():now) + 8*3600e3); return t.toISOString().slice(0,10); }
+function rocDate(iso, withYear){
+  const [y,m,d] = iso.split('-').map(Number), wd = '日一二三四五六'[new Date(Date.UTC(y,m-1,d)).getUTCDay()];
+  return (withYear ? (y-1911)+'/' : '') + m + '/' + d + '（' + wd + '）';
+}
+function seasonView(now){
+  const S0 = CONFIG.school.season; if(!S0 || !S0.items || !S0.items.length) return null;
+  const today = twToday(now), last = S0.items.reduce((a,it)=>{ const e = it.to||it.from; return e>a?e:a; }, '');
+  if(today > last) return null;   // 全部結束：自動隱藏
+  return { title:S0.title, notice:S0.notice, items:S0.items.map((it,i)=>{
+    const end = it.to||it.from, sameYear = !it.to || it.to.slice(0,4)===it.from.slice(0,4);
+    const when = rocDate(it.from, true) + (it.to ? '－' + rocDate(it.to, !sameYear) : '');
+    return { label:it.label, when, note:it.note||'', state: today>end ? 'past' : today>=it.from ? 'now' : 'next' };
+  }) };
+}
+function seasonHTML(now){
+  const v = seasonView(now); if(!v) return '';
+  return `<section class="season" aria-label="${esc(v.title)}"><h3>📅 ${esc(v.title)}</h3><ol>${v.items.map(it=>
+    `<li class="${it.state}"><b>${esc(it.label)}</b><span class="d">${esc(it.when)}</span>${it.note?`<small>${esc(it.note)}</small>`:''}</li>`).join('')}</ol>
+    ${v.notice?`<p class="notice">${esc(v.notice)}</p>`:''}</section>`;
+}
 SCREENS.enroll = () => {
   const s = CONFIG.school;
   const brochure = s.brochureUrl
@@ -1578,11 +1627,12 @@ SCREENS.enroll = () => {
   return `<div class="panel">
     <h2>想進一步了解？從正式資訊開始。</h2>
     <p>無論今天玩了幾站，都可以了解報名條件與流程。親子探索活動不決定是否能報名。</p>
+    ${seasonHTML()}
     <table class="info">
       <tr><th scope="row">報名資格</th><td>${esc(s.eligibility)}</td></tr>
-      <tr><th scope="row">基本時程</th><td>
+      ${seasonView() ? '' : `<tr><th scope="row">基本時程</th><td>
         <ol class="tl">${s.timeline.map(t=>`<li><b>${esc(t[0])}</b>${esc(t[1])}</li>`).join('')}</ol>
-        <span class="muted">${esc(s.timelineNote)}</span></td></tr>
+        <span class="muted">${esc(s.timelineNote)}</span></td></tr>`}
       <tr><th scope="row">正式簡章</th><td>${s.brochureUrl ? esc(s.brochureDesc) : `<b>${esc(s.brochureNote)}</b>`}</td></tr>
     </table>
     <p class="muted" style="margin-top:10px">資格、鑑定方式與重要提醒，以官方簡章為準。</p>
@@ -1801,7 +1851,7 @@ window.addEventListener('error', ev=>{ if(ev.target && ev.target.tagName==='IMG'
 
 /* ---------- 測試積木：給自動測試呼叫 ---------- */
 window.__GAME = {
-  state: ()=>JSON.parse(JSON.stringify(S)), profile: ()=>parentProfile(), CARDS, strengthText: ()=>strengthText(parentProfile()), go, simulate, openings, memoData, CONFIG, G1_LEVELS, G2_ROUNDS, G3_ROUNDS, G4_ROUNDS, G5_ROUNDS, G6_ROUNDS, G7_ROUNDS, GRADES, g3:()=>({phase:g3Phase,input:g3Input.slice()}),
+  state: ()=>JSON.parse(JSON.stringify(S)), profile: ()=>parentProfile(), CARDS, strengthText: ()=>strengthText(parentProfile()), seasonView, go, simulate, openings, memoData, CONFIG, G1_LEVELS, G2_ROUNDS, G3_ROUNDS, G4_ROUNDS, G5_ROUNDS, G6_ROUNDS, G7_ROUNDS, GRADES, g3:()=>({phase:g3Phase,input:g3Input.slice()}),
   setRot: a=>{ S.g1.rot=a.slice(); g1Last=null; save(); render(); },
   run: runG1, reset: ()=>{ S=fresh(); hist=[]; g1Last=null; save(); render(); }
 };
